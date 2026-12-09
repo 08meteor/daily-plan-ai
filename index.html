@@ -34,6 +34,24 @@
 <div class="modalback" id="mdModal"><div class="modal modal-wide"><h3>核对日期与时长</h3><div id="mdSummary" style="color:#78837a;font-size:13px">从 Markdown 中识别到这些任务。</div><div id="mdMap" class="date-mapping"></div><div id="mdWarnings" class="md-warnings"></div><div id="mdPreview" class="import-preview"></div><div class="modalactions"><button class="outline" id="mdCancel">取消</button><button class="primary" id="mdConfirm">加入今日计划</button></div></div></div>
 <script>
 const $=s=>document.querySelector(s);
+async function plannerReadFileText(file){
+  if(typeof file.text==='function')return file.text();
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result||''));
+    reader.onerror=()=>reject(reader.error||new Error('Markdown file could not be read'));
+    reader.readAsText(file,'UTF-8');
+  });
+}
+function plannerDownloadCsv(rows,filename){
+  const escapeCsv=value=>'"'+String(value).replace(/"/g,'""')+'"';
+  const csv='\ufeff'+rows.map(row=>row.map(escapeCsv).join(',')).join('\r\n');
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  const link=document.createElement('a');
+  link.href=url;link.download=filename;link.style.display='none';
+  document.body.appendChild(link);link.click();link.remove();
+  window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 const today=()=>new Date().toLocaleDateString('sv-SE');
 let day=today(),tasks=[],pending=null,pendingMarkdownItems=[],calendarMonth=new Date(today()+'T12:00:00');calendarMonth.setDate(1);
 const storageKey=d=>'daily-plan-v1-'+d;
@@ -218,7 +236,7 @@ function renderUpcoming(){
 $('#pickMd').onclick=()=>$('#mdFile').click();
 $('#mdFile').onchange=async e=>{
   const file=e.target.files?.[0];if(!file)return;if(!/\.(md|markdown)$/i.test(file.name)){toast('请选择 Markdown 文件（.md）');e.target.value='';return}
-  const text=await file.text();let items;
+  const text=await plannerReadFileText(file);let items;
   if(localStorage.getItem('daily-ai-endpoint')&&localStorage.getItem('daily-ai-model')&&localStorage.getItem('daily-ai-key'))items=await parseTasks('请提取 Markdown 中的待办任务、日期和预计时长。\n\n'+text);else items=parseMarkdownLocal(text);
   pendingMarkdownItems=items.filter(x=>x.title.trim());if(!pendingMarkdownItems.length){toast('没有识别到 Markdown 列表任务');e.target.value='';return}
   $('#mdSummary').textContent='文件：'+file.name+' · 识别到 '+pendingMarkdownItems.length+' 项。日期和时长确认后可继续编辑。';$('#mdPreview').innerHTML='';
@@ -241,7 +259,7 @@ $('#nextMonth').onclick=()=>{calendarMonth.setMonth(calendarMonth.getMonth()+1);
 $('#monthToday').onclick=()=>{$('#date').value=today();load()};
 $('#saveSettings').onclick=()=>{localStorage.setItem('daily-ai-endpoint',$('#endpoint').value.trim());localStorage.setItem('daily-ai-model',$('#model').value.trim());localStorage.setItem('daily-ai-key',$('#apikey').value.trim());toast('AI 设置已保存在本机')};
 $('#endpoint').value=localStorage.getItem('daily-ai-endpoint')||'';$('#model').value=localStorage.getItem('daily-ai-model')||'';$('#apikey').value=localStorage.getItem('daily-ai-key')||'';
-$('#export').onclick=()=>{const rows=[['日期','任务','预计分钟','是否完成','完成情况'],...tasks.map(t=>[t.date||day,t.title,t.minutes,t.completed?'是':'否',t.quality||''])];const csv='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='每日计划-'+day+'.csv';a.click();URL.revokeObjectURL(a.href)};
+$('#export').onclick=()=>plannerDownloadCsv([['日期','任务','预计分钟','是否完成','完成情况'],...tasks.map(t=>[t.date||day,t.title,t.minutes,t.completed?'是':'否',t.quality||''])],'每日计划-'+day+'.csv');
 let timer;function toast(msg){$('#toast').textContent=msg;$('#toast').classList.add('show');clearTimeout(timer);timer=setTimeout(()=>$('#toast').classList.remove('show'),2300)}
 </script>
 <div class="modalback" id="journalModal"><div class="modal"><h3>完成记录</h3><div class="journal-modal-title" id="journalTitle"></div><label for="journalText">留一句话，之后可回看</label><textarea id="journalText" placeholder="进展、感受或下次要注意的事"></textarea><div class="modalactions"><button class="outline" id="journalCancel">取消</button><button class="primary" id="journalSave">保存记录</button></div></div></div>
@@ -477,7 +495,7 @@ function plannerRenderMarkdownPreview(){
 }
 $('#mdFile').onchange=async event=>{
   const file=event.target.files?.[0];if(!file)return;if(!/\.(md|markdown)$/i.test(file.name)){toast('请选择 Markdown 文件（.md）');event.target.value='';return}
-  const text=await file.text(),localItems=parseMarkdownLocal(text);let aiItems=[];
+  const text=await plannerReadFileText(file),localItems=parseMarkdownLocal(text);let aiItems=[];
   if(localStorage.getItem('daily-ai-endpoint')&&localStorage.getItem('daily-ai-model')&&localStorage.getItem('daily-ai-key'))aiItems=await parseTasks(text);
   pendingMarkdownItems=localItems.map((item,index)=>{const ai=aiItems[index]||{};return {...item,title:ai.title||item.title,minutes:item.durationProvided?item.minutes:(ai.minutes||item.minutes||30),date:(item.dayNumber?addDays(day,item.dayNumber-1):(item.dateSource==='default'&&validDate(ai.date)?ai.date:item.date)),durationProvided:item.durationProvided||!!ai.durationProvided}}).filter(t=>t.title.trim());
   if(!pendingMarkdownItems.length){toast('没有识别到 Markdown 列表任务');event.target.value='';return}plannerRenderMarkdownPreview();$('#mdModal').classList.add('show');event.target.value='';
@@ -495,7 +513,7 @@ $('#cancel').onclick=()=>{pending=null;$('#modal').classList.remove('show');rend
 $('#journalSave').onclick=()=>{if(!plannerJournalTarget)return;const target=plannerJournalTarget,text=$('#journalText').value.trim();plannerMutateTask(target.id,target.date,t=>{t.reflection=text});plannerJournalTarget=null;$('#journalModal').classList.remove('show');if(!tasks.find(t=>t.id===target.id&&t.date===target.date)){render()}toast(text?'完成记录已保存':'已清空完成记录')};
 $('#journalCancel').onclick=()=>{$('#journalModal').classList.remove('show');plannerJournalTarget=null};
 $('#loadRebalance').onclick=plannerOpenRebalance;$('#rebalanceApply').onclick=plannerApplyRebalance;$('#rebalanceCancel').onclick=()=>$('#rebalanceModal').classList.remove('show');$('#trailClose').onclick=()=>$('#trailModal').classList.remove('show');
-$('#export').onclick=()=>{const rows=[['日期','任务','预计分钟','实际分钟','是否完成','完成情况','重点','完成记录','顺延次数'],...tasks.map(t=>[t.date||day,t.title,t.minutes,t.actualMinutes||'',t.completed?'是':'否',t.quality||'',t.focus?'是':'否',t.reflection||'',(t.carryHistory||[]).length])],csv='\ufeff'+rows.map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(',')).join('\n'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='每日计划-'+day+'.csv';a.click();URL.revokeObjectURL(a.href)};
+$('#export').onclick=()=>plannerDownloadCsv([['日期','任务','预计分钟','是否完成','完成情况'],...tasks.map(t=>[t.date||day,t.title,t.minutes,t.completed?'是':'否',t.quality||''])],'每日计划-'+day+'.csv');
 plannerTick=setInterval(plannerUpdateTimerUI,1000);
 let plannerDataCache=null,plannerLearnedCache=null,plannerStableIdsReady=false;
 function plannerDateValid(value){
@@ -699,7 +717,7 @@ function plannerParseSeriesMarkdown(markdown){
 async function plannerImportSeriesMarkdown(event){
   const file=event.target.files?.[0];if(!file)return;if(!/\.(md|markdown)$/i.test(file.name)){toast('请选择 Markdown 文件（.md）');event.target.value='';return}
   try{
-    const imported=plannerParseSeriesMarkdown(await file.text());if(!imported.steps.length){toast('没有识别到 Markdown 清单步骤');event.target.value='';return}
+    const imported=plannerParseSeriesMarkdown(await plannerReadFileText(file));if(!imported.steps.length){toast('没有识别到 Markdown 清单步骤');event.target.value='';return}
     if(!plannerSeriesAppendId&&!$('#seriesTitle').value.trim())$('#seriesTitle').value=imported.title||file.name.replace(/\.(md|markdown)$/i,'');
     const lines=imported.steps.map(step=>step.title+(step.durationProvided?' '+step.minutes+'分':'')),existing=$('#seriesSteps').value.trim();$('#seriesSteps').value=existing?[existing,...lines].join('\n'):lines.join('\n');
     plannerRenderSeriesPreview();toast('已识别 '+imported.steps.length+' 个步骤，检查后创建系列');
@@ -819,7 +837,7 @@ $('#seriesList').addEventListener('click',event=>{if(event.target.closest('butto
 $('#export').onclick=()=>{
   const rows=[['日期','任务','预计分钟','实际分钟','是否完成','完成情况','重点','完成记录','顺延次数','系列','步骤'],...tasks.map(item=>[item.date||day,item.title,item.minutes,item.actualMinutes||'',item.completed?'是':'否',item.quality||'',item.focus?'是':'否',item.reflection||'',(item.carryHistory||[]).length,'',''])];
   plannerSeriesList().forEach(series=>series.steps.forEach((step,index)=>rows.push([step.completedDate||'',step.title,step.minutes||30,step.actualMinutes||'',step.completed?'是':'否',step.quality||'','否',step.reflection||'',0,series.title,index+1])));
-  const csv='\ufeff'+rows.map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(',')).join('\n'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='每日计划-'+day+'.csv';a.click();URL.revokeObjectURL(a.href)
+  plannerDownloadCsv(rows,'每日计划-'+day+'.csv');
 };
 
 

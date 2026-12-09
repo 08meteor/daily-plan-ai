@@ -45,6 +45,18 @@ daily-plan-ai/
 
 应用保持单文件形式，便于下载后直接运行，也方便作为桌面快捷入口打开。
 
+## 跨平台验证
+
+每次推送或提交 Pull Request 时，GitHub Actions 会在 Windows 和 macOS 上运行浏览器冒烟检查，覆盖任务保存、Markdown 导入、系列任务和 CSV 导出。macOS 上也已手动检查最新版 Safari。
+
+本地运行检查：
+
+```sh
+npm ci
+npx playwright install chromium
+npm test
+```
+
 ## 许可证
 
 本项目以 MIT License 发布，详见 [LICENSE](LICENSE)。

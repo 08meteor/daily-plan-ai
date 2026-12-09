@@ -1,0 +1,12 @@
+{
+  "name": "daily-plan-ai",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Cross-platform browser smoke checks for Daily Plan AI",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.1"
+  }
+}
